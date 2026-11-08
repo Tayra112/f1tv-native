@@ -19,7 +19,7 @@
     catalogProvider: 'WEB_HLS',                                 // voor menu/pagina's/lijsten (volledige catalogus)
     playProviders: ['BIG_SCREEN_DASH', 'WEB_DASH', 'BIG_SCREEN_HLS', 'WEB_HLS'], // voor afspelen: eerste bruikbare wint
     entitlement: 'F1_TV_Pro_Annual/14',
-    deviceInfo: 'device=web;screen=bigscreen;os=webos;model=lgtv;osVersion=4.5;appVersion=0.2.9;playerVersion=4.3.6',
+    deviceInfo: 'device=web;screen=bigscreen;os=webos;model=lgtv;osVersion=4.5;appVersion=0.2.10;playerVersion=4.3.6',
     deviceInfoTv: 'device=tvos;screen=bigscreen;os=tvos;model=appletv14.1;osVersion=16.4;appVersion=2.11.0;playerVersion=3.16.0', // what the tv client id normally sends
     muxUrls: [
       'https://cdnjs.cloudflare.com/ajax/libs/mux.js/6.3.0/mux.min.js',
@@ -194,7 +194,7 @@
       if (!s || !s.refreshToken) return cb(new Error('no refresh token'));
       this.form('token', { client_id: CFG.clientId, grant_type: 'refresh_token', refresh_token: s.refreshToken }, function (err, res) {
         Debug.log('refresh', err ? String(err) : res.status, res && res.json && res.json.error ? res.json.error : '');
-        if (err) return cb(err);
+        if (err) { err.offline = true; return cb(err); }
         if (res.status === 400 && res.json && res.json.error === 'invalid_grant') { self.save(null); return cb(new Error('invalid_grant')); }
         if (res.status !== 200) return cb(new Error('refresh HTTP ' + res.status));
         try { var ns = self.parseTokens(res.json, s); self.save(ns); cb(null, ns); }
@@ -209,7 +209,8 @@
              headers: { 'Content-Type': 'application/json', 'apikey': CFG.apiKey, 'CD-SystemID': CFG.systemId, 'CD-Language': CFG.lang, 'CD-SessionID': s.sessionId } },
         function (err, res) {
           Debug.log('RetrieveSubscriber', err ? String(err) : res.status);
-          if (err || res.status !== 200 || !res.json || !res.json.data || !res.json.data.subscriptionToken) return cb(err || new Error('RetrieveSubscriber HTTP ' + (res && res.status)));
+          if (err) { err.offline = true; return cb(err); }
+          if (res.status !== 200 || !res.json || !res.json.data || !res.json.data.subscriptionToken) return cb(new Error('RetrieveSubscriber HTTP ' + (res && res.status)));
           var claims = decodeJwt(res.json.data.subscriptionToken) || {};
           s.subscriptionToken = res.json.data.subscriptionToken; s.subExp = (claims.exp || 0) * 1000; s.sessionId = claims.SessionId || s.sessionId;
           self.save(s); cb(null, s);
@@ -225,13 +226,22 @@
       if (subOk && s.accessExp - now > 60000) return cb(null, s.subscriptionToken);
       this.refresh(function (err, ns) {
         if (!err && ns.subExp - Date.now() > 60000) return cb(null, ns.subscriptionToken);
-        if (!self.session) return cb(new Error('login'));
+        if (!self.session) return cb(new Error('login'));           // refresh token rejected by F1: pair again
+        if (err && err.offline) return cb(subOk ? null : new Error('offline'), subOk ? self.session.subscriptionToken : undefined);
         self.retrieveSubscriber(function (err2, rs) {
           if (!err2 && rs.subExp - Date.now() > 60000) return cb(null, rs.subscriptionToken);
           if (subOk) return cb(null, self.session.subscriptionToken);
+          if (err2 && err2.offline) return cb(new Error('offline'));  // no network (TV just woke up?): keep the session, try again
           self.save(null); cb(new Error('login'));
         });
       });
+    },
+
+    /* Refresh in the background every few hours while the app is open, so the session doesn't quietly run out. */
+    keepAlive: function () {
+      var self = this;
+      if (!this.session || !this.session.refreshToken) return;
+      this.refresh(function (err, ns) { Debug.log('keep-alive', err ? String(err) : 'ok, sub valid until ' + new Date(ns.subExp).toISOString()); });
     },
 
     /* mode 'video' (feeds, licentie): entitlementtoken = subscriptionToken of de entitlementToken uit PLAY;
@@ -1210,7 +1220,8 @@
         }, function (err) {
           if (err) {
             var m = String(err.message || err);
-            $('login-status').textContent = m === 'expired' ? 'Code expired — press OK for a new code' : m === 'denied' ? 'Denied — press OK to try again' : 'Error: ' + m + ' — OK = retry';
+            if (m === 'expired' && UI.current === 'login') { $('login-status').textContent = 'Code expired — getting a new one…'; setTimeout(function () { if (UI.current === 'login') UI.show('login'); }, 1500); return; }
+            $('login-status').textContent = m === 'denied' ? 'Denied — press OK to try again' : 'Error: ' + m + ' — OK = retry';
             return;
           }
           UI.show('browse');
@@ -1361,10 +1372,18 @@
     Auth.load();
     if (!Auth.session) return UI.show('login');
     $('boot-msg').textContent = 'Checking session…';
-    Auth.ensure(function (err) {
-      if (err) { Debug.log('ensure', String(err)); return UI.show('login'); }
-      UI.show('browse');
-    });
+    setInterval(function () { Auth.keepAlive(); }, 3 * 3600 * 1000);
+    (function check(attempt) {
+      Auth.ensure(function (err) {
+        if (err && String(err.message) === 'offline' && attempt < 60) {
+          $('boot-msg').textContent = 'Waiting for the network… (' + (attempt + 1) + ')';
+          return setTimeout(function () { check(attempt + 1); }, 5000);
+        }
+        if (err) { Debug.log('ensure', String(err)); return UI.show('login'); }
+        UI.show('browse');
+      });
+    })(0);
+    return;
   }
 
   document.addEventListener('webOSRelaunch', function () {}, false);

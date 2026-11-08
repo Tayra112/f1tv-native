@@ -2,6 +2,13 @@
 
 Each `## <version>` section becomes the release notes of the GitHub release for that version tag.
 
+## 0.2.10 — 2026-11-08
+
+- Fewer re-pairings: a network error while refreshing (e.g. the TV just woke up and Wi-Fi isn't ready) no longer throws the session away; the app waits for the network and carries on
+- Session is refreshed in the background every 3 hours while the app is open
+- An expired pair code is replaced by a new one automatically
+- Pair screen tip for when F1's login page keeps reloading on the phone
+
 ## 0.2.9 — 2026-11-05
 
 - Helmet button in the player: grid of all onboard cameras with car number, team colour and team; the International feed is in it too
