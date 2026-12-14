@@ -68,6 +68,10 @@ WEEKEND = {"resultCode": "OK", "resultObj": {"containers": [
 def handle(route, request):
     url = request.url; m = request.method
     if url.startswith("file://"):
+        # The real bundled libraries would take over; abort them so the app uses
+        # its CDN fallback, which this harness replaces with the shaka/mux stubs.
+        if "mux.min.js" in url or "shaka-player.compiled.min.js" in url:
+            return route.abort()
         return route.continue_()
     log.append(f"{m} {url[:140]}")
     if m == "OPTIONS":
@@ -124,7 +128,9 @@ def focused(page):
     return page.evaluate("() => { const e = document.querySelector('.focus'); return e ? e.className + '|' + e.textContent.trim().slice(0, 40) : '' }")
 
 with sync_playwright() as p:
-    b = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--allow-file-access-from-files", "--disable-web-security"])
+    # Override with F1TV_CHROME (e.g. the Edge/Chrome .exe on Windows) when not on Linux.
+    chrome = os.environ.get("F1TV_CHROME") or "/usr/bin/google-chrome"
+    b = p.chromium.launch(executable_path=chrome, args=["--allow-file-access-from-files", "--disable-web-security"])
     page = b.new_page(viewport={"width": 1920, "height": 1080})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))

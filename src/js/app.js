@@ -19,13 +19,17 @@
     catalogProvider: 'WEB_HLS',                                 // voor menu/pagina's/lijsten (volledige catalogus)
     playProviders: ['BIG_SCREEN_DASH', 'WEB_DASH', 'BIG_SCREEN_HLS', 'WEB_HLS'], // voor afspelen: eerste bruikbare wint
     entitlement: 'F1_TV_Pro_Annual/14',
-    deviceInfo: 'device=web;screen=bigscreen;os=webos;model=lgtv;osVersion=4.5;appVersion=0.2.10;playerVersion=4.3.6',
+    deviceInfo: 'device=web;screen=bigscreen;os=webos;model=lgtv;osVersion=4.5;appVersion=0.3.0;playerVersion=4.3.6',
     deviceInfoTv: 'device=tvos;screen=bigscreen;os=tvos;model=appletv14.1;osVersion=16.4;appVersion=2.11.0;playerVersion=3.16.0', // what the tv client id normally sends
+    // Bundled in lib/ so playback works without internet; the CDNs are only a fallback
+    // for the unlikely case a packaged library is missing or corrupt.
     muxUrls: [
+      'lib/mux.min.js',
       'https://cdnjs.cloudflare.com/ajax/libs/mux.js/6.3.0/mux.min.js',
       'https://cdn.jsdelivr.net/npm/mux.js@6.3.0/dist/mux.min.js'
     ],
     shakaUrls: [
+      'lib/shaka-player.compiled.min.js',
       'https://cdnjs.cloudflare.com/ajax/libs/shaka-player/4.3.6/shaka-player.compiled.min.js',
       'https://cdn.jsdelivr.net/npm/shaka-player@4.3.6/dist/shaka-player.compiled.min.js'
     ],
@@ -75,6 +79,30 @@
     get: function (k, def) { try { var v = localStorage.getItem('f1tv.' + k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } },
     set: function (k, v) { try { localStorage.setItem('f1tv.' + k, JSON.stringify(v)); } catch (e) {} },
     del: function (k) { try { localStorage.removeItem('f1tv.' + k); } catch (e) {} }
+  };
+
+  /* Resume: remember the position of each replay (by content id), never of live streams. */
+  var Resume = {
+    key: function (playbackUrl) {
+      var m = String(playbackUrl || '').match(/contentId=([^&]+)/i);
+      return m ? decodeURIComponent(m[1]) : String(playbackUrl || '');
+    },
+    get: function (playbackUrl) {
+      var v = Store.get('resume', null), k = this.key(playbackUrl);
+      if (!v || !v[k]) return null;
+      return v[k];
+    },
+    save: function (playbackUrl, at) {
+      if (!playbackUrl || !isFinite(at) || at < 15) return;
+      var v = Store.get('resume', {}) || {};
+      v[this.key(playbackUrl)] = { at: at, t: Date.now() };
+      Store.set('resume', v);
+    },
+    clear: function (playbackUrl) {
+      var v = Store.get('resume', null), k = this.key(playbackUrl);
+      if (!v || !v[k]) return;
+      delete v[k]; Store.set('resume', v);
+    }
   };
 
   var Debug = {
@@ -527,6 +555,8 @@
       this.bindPointer();
       this.video.addEventListener('playing', function () { self.msg(null); });
       this.video.addEventListener('waiting', function () { self.msg('Buffering…'); });
+      this.video.addEventListener('pause', function () { self.savePosition(); });
+      this.video.addEventListener('ended', function () { if (self.currentUrl) Resume.clear(self.currentUrl); });
     },
 
     onError: function (err) {
@@ -614,6 +644,7 @@
       this.back = info.back || 'browse';
       this.feeds = info.feeds || null;
       this.currentUrl = info.playbackUrl;
+      this.live = !!info.isLive;
       this.btnFocus = -1;
       this.updateButtons(); this.paintBtns();
       UI.show('player');
@@ -637,9 +668,11 @@
             var mime = ent.isDash ? 'application/dash+xml' : (ent.isHls ? 'application/x-mpegURL' : undefined);
             Debug.log('load', mime, ent.laURL ? 'drm ' + (ent.drmType || 'widevine?') : 'no drm', 'muxjs', !!window.muxjs);
             if (!window.muxjs) Debug.log('WARNING: mux.js missing, MPEG-TS videos will fail');
-            self.player.load(ent.url, info.startAt || null, mime).then(function () {
+            var resume = Resume.get(info.playbackUrl);
+            var startAt = info.startAt || (!info.isLive ? resume : null);
+            self.player.load(ent.url, startAt, mime).then(function () {
               self.live = self.player.isLive();
-              Debug.log('loaded; live', self.live, 'audio', JSON.stringify(self.player.getAudioLanguages()));
+              Debug.log('loaded; live', self.live, 'resume', startAt, 'audio', JSON.stringify(self.player.getAudioLanguages()));
               self.applyPreferredAudio();
               self.updateSub();
               self.msg(null);
@@ -650,7 +683,15 @@
       });
     },
 
+    savePosition: function () {
+      if (!this.video || this.live || !this.currentUrl || this.video.ended) return;
+      var at = this.video.currentTime;
+      if (this.player) { try { var r = this.player.seekRange(); if (r.end - at < 20) { Resume.clear(this.currentUrl); return; } } catch (e) {} }
+      if (at > 15) Resume.save(this.currentUrl, at);
+    },
+
     stop: function () {
+      this.savePosition();
       this.msg(null);
       if (this.menuOpen) this.closeAudioMenu();
       if (this.player) { try { this.player.unload(); } catch (e) {} }
@@ -1173,8 +1214,8 @@
       var ctx = top && top.title ? top.title : '';
       if (it.isVideo) {
         this.saveNav();
-        if (it.isSession || it.live) { State.session = { id: it.contentId, title: it.title, sub: it.label || ctx }; UI.show('feeds'); return; }
-        Player.play({ title: it.title, sub: it.label || ctx, playbackUrl: it.playbackUrl, back: 'browse' }); return;
+        if (it.isSession || it.live) { State.session = { id: it.contentId, title: it.title, sub: it.label || ctx, isLive: !!it.live }; UI.show('feeds'); return; }
+        Player.play({ title: it.title, sub: it.label || ctx, playbackUrl: it.playbackUrl, back: 'browse', isLive: !!it.live }); return;
       }
       if (it.pageUri) { this.push(it.pageUri, it.title); return; }
       Debug.log('item without action', it.title, it.subtype);
@@ -1279,7 +1320,7 @@
         if (!f) return;
         State.feedIndex = this.idx;
         Player.play({ title: State.session.title + ' — ' + (f.driver ? f.title : Player.feedLabel(f)), sub: State.session.sub, playbackUrl: f.playbackUrl, back: 'feeds',
-                      feeds: State.feeds, session: State.session.title });
+                      feeds: State.feeds, session: State.session.title, isLive: !!State.session.isLive });
       },
       key: function (k) {
         switch (k) {
@@ -1342,6 +1383,7 @@
 
   document.addEventListener('visibilitychange', function () {
     if (document.hidden && Player.video && !Player.video.paused) Player.video.pause();
+    else if (document.hidden && UI.current === 'player') Player.savePosition();
   });
 
   /* ======================================================================

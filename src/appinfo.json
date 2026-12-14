@@ -1,7 +1,7 @@
 {
-  "id": "nl.davyschroeder.f1tv",
-  "version": "0.2.10",
-  "vendor": "Davy Schroëder",
+  "id": "io.github.tayra112.f1tv",
+  "version": "0.3.0",
+  "vendor": "Tayra112 (based on Davy Schroëder's f1tv-webos)",
   "type": "web",
   "main": "index.html",
   "title": "F1 TV",

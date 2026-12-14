@@ -26,8 +26,8 @@ Tested on an LG OLED55B9 (2019, webOS 4.5, Chromium 53). The code is written in 
 Download the latest `.ipk` from the [Releases](../../releases) page, or build it yourself:
 
 ```
-git clone https://github.com/davyschroeder/f1tv-webos.git
-cd f1tv-webos
+git clone https://github.com/Tayra112/f1tv-native.git
+cd f1tv-native
 python3 build_ipk.py src out        # or: ares-package ./src
 ```
 
@@ -35,27 +35,41 @@ python3 build_ipk.py src out        # or: ares-package ./src
 
 ## 3. Install it on the TV
 
+The easiest way is [Homebrew Channel](#homebrew-channel). The manual methods are below.
+
 **With the webOS CLI** (Node.js required):
 
 ```
 npm install -g @webos-tools/cli
 ares-setup-device                   # add the TV: its IP, port 9922, user prisoner
 ares-novacom -d myTV --getkey       # enter the passphrase from the Developer Mode app
-ares-install -d myTV nl.davyschroeder.f1tv_0.2.0_all.ipk
-ares-launch  -d myTV nl.davyschroeder.f1tv
+ares-install -d myTV io.github.tayra112.f1tv_0.3.0_all.ipk
+ares-launch  -d myTV io.github.tayra112.f1tv
 ```
 
 **Without the CLI**, with plain `scp` and `ssh`. The TV's SSH key can be downloaded from `http://<tv-ip>:9991/webos_rsa` while Key Server is on:
 
 ```
 scp -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -i webos_rsa -P 9922 \
-    nl.davyschroeder.f1tv_0.2.0_all.ipk prisoner@<tv-ip>:/media/developer/temp/
+    io.github.tayra112.f1tv_0.3.0_all.ipk prisoner@<tv-ip>:/media/developer/temp/
 ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -i webos_rsa -p 9922 prisoner@<tv-ip> \
     "luna-send-pub -i -f 'luna://com.webos.appInstallService/dev/install' \
-     '{\"id\":\"nl.davyschroeder.f1tv\",\"ipkUrl\":\"/media/developer/temp/nl.davyschroeder.f1tv_0.2.0_all.ipk\",\"subscribe\":true}'"
+     '{\"id\":\"io.github.tayra112.f1tv\",\"ipkUrl\":\"/media/developer/temp/io.github.tayra112.f1tv_0.3.0_all.ipk\",\"subscribe\":true}'"
 ```
 
 The second command keeps printing status until it says `"state": "installed"`; press Ctrl-C after that. The app then appears in the TV's app list as **F1 TV**.
+
+### Homebrew Channel
+
+Once a release has been published, [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) can install and update the app directly. In Homebrew Channel, open **Settings → Repositories → Add repository** (menu may vary by version) and paste:
+
+```
+https://github.com/Tayra112/f1tv-native/releases/latest/download/repo.json
+```
+
+Each release attaches the `repo.json`, a `webosbrew.manifest.json` with the matching `.ipk` SHA-256 and size, and the app icon. If you fork this project, change `Tayra112/f1tv-native` in that URL to your own repository; the workflow builds the URLs from the repository it runs in.
+
+**Changing the app id**: releases from 0.3.0 use `io.github.tayra112.f1tv` instead of the original `nl.davyschroeder.f1tv`. webOS treats them as different apps, so if you already had the old version installed you can keep both, or uninstall the old one from the TV's app list.
 
 
 ## 4. Sign in
@@ -90,34 +104,36 @@ The Magic Remote pointer works too (point = focus, click = OK). In the player, m
 - **Sign-in**: OAuth 2.0 device authorization grant on `id.formula1.com` with F1's public TV client id. The access token carries the `subscriptionToken` that the F1 TV API wants as the `ascendontoken` header.
 - **Catalogue**: `f1tv.formula1.com/2.0/R/ENG/<provider>/ALL/MENU/PREMIUM/14` gives the tabs; every tab is a `PAGE/<id>` made of sections with a `layout` (`hero`, `horizontal_thumbnail`, `vertical_simple_poster`, `gp_banner`, `interactive_schedule`, …) that the app renders generically. Items are either a video (`contentId`) or a link to another page (`actions.onClick.uri`). Sessions (`VideoType = meetingSession`) open the feed picker first; `3.0/…/CONTENT/VIDEO/<id>/…` lists the feeds.
 - **Playback**: `2.0/R/ENG/<provider>/ALL/CONTENT/PLAY?contentId=…` with the tokens as headers returns a DASH URL plus `laURL`, the Widevine licence server. The app tries the providers `BIG_SCREEN_DASH`, `WEB_DASH`, `BIG_SCREEN_HLS` and `WEB_HLS` until one returns a playable stream, and remembers the winner.
-- **Player**: Shaka Player 4.3.6 (the last line that still runs on Chromium 53), loaded from cdnjs at start-up with jsDelivr as fallback. To bundle it instead, put `shaka-player.compiled.min.js` in `src/lib/` and change `CFG.shakaUrls` in `src/js/app.js`.
+- **Player**: Shaka Player 4.3.6 (the last line that still runs on Chromium 53) and mux.js 6.3.0 are bundled in `src/lib/`, so playback works without reaching any CDN. cdnjs and jsDelivr are kept only as a fallback if a bundled file is missing or corrupt. To change versions, update the files in `src/lib/`, the `<script>` tags in `src/index.html`, and `CFG.shakaUrls` / `CFG.muxUrls` in `src/js/app.js`.
 
 Manual fallback when the pair page will not cooperate: sign in on f1tv.formula1.com in a browser, copy the value of the `login-session` cookie (DevTools → Application → Cookies) and launch the app with it once:
 
 ```
-ares-launch -d myTV nl.davyschroeder.f1tv --params '{"cookie":"<login-session value>"}'
-ares-launch -d myTV nl.davyschroeder.f1tv --params '{"logout":true}'   # clears the stored session
+ares-launch -d myTV io.github.tayra112.f1tv --params '{"cookie":"<login-session value>"}'
+ares-launch -d myTV io.github.tayra112.f1tv --params '{"logout":true}'   # clears the stored session
 ```
+
+Replays remember where you stopped: open the same video again and it resumes. Live streams always start at the live edge.
 
 ## Releases
 
-A version tag triggers the release workflow (`.github/workflows/release.yml`): it checks that the tag matches `src/appinfo.json`, builds the `.ipk` with `build_ipk.py`, takes the notes for that version from `CHANGELOG.md` and publishes a GitHub release with the package attached.
+A version tag triggers the release workflow (`.github/workflows/release.yml`): it checks that the tag matches `src/appinfo.json`, builds the `.ipk` with `build_ipk.py`, takes the notes for that version from `CHANGELOG.md` and publishes a GitHub release with the package, `repo.json`, `webosbrew.manifest.json` and the icon attached.
 
 ```
-git tag v0.2.3 && git push origin v0.2.3
+git tag v0.3.0 && git push origin v0.3.0
 ```
 
 ## Development
 
-- `src/` is the app: `appinfo.json`, `index.html`, `css/app.css`, `js/app.js` (one file, ES5), `lib/qrcode.js`.
-- `python3 test/smoke.py` runs the whole flow in headless Chrome against faked F1 endpoints (sign-in, home, weekend page, schedule, feeds, player, remote keys) and writes screenshots to `test/out/`. It needs Playwright for Python and a Chrome binary.
-- The app icon is a generic placeholder; replace `src/icon.png` (80×80) and `src/largeIcon.png` (130×130) with your own before packaging.
+- `src/` is the app: `appinfo.json`, `index.html`, `css/app.css`, `js/app.js` (one file, ES5), `lib/qrcode.js`, `lib/mux.min.js`, `lib/shaka-player.compiled.min.js`.
+- `python3 test/smoke.py` runs the whole flow in headless Chrome against faked F1 endpoints (sign-in, home, weekend page, schedule, feeds, player, remote keys) and writes screenshots to `test/out/`. Install Playwright with `python3 -m pip install playwright`; by default it expects `/usr/bin/google-chrome`, and on Windows set `F1TV_CHROME` to your Chrome/Edge `.exe` path. The bundled Shaka/mux files are skipped during the test so the stubbed CDN fallbacks are exercised.
+- Icons are generated by `python3 make_icons.py` (Pillow + the bundled Orbitron font): `src/icon.png` (80×80), `src/largeIcon.png` (130×130) and `src/homebrew-icon.png` (512×512, attached to releases for Homebrew Channel). The design is original and does not use official F1 artwork; replace the PNGs directly if you prefer a different look.
 - Display font: the logo, tabs and titles use [Orbitron](https://github.com/theleagueof/orbitron) (SIL Open Font License, `src/fonts/OFL-Orbitron.txt`), bundled as static regular and bold cuts because the TV's Chromium predates variable fonts.
-- Known gaps: the personal "Continue Watching" row is skipped (different auth), there is no 4K/HEVC selection yet, and switching feeds while watching is not implemented.
+- Known gaps: the personal "Continue Watching" row is skipped (different auth), and there is no 4K/HEVC selection yet. Feed switching while watching *is* implemented (since 0.2.9).
 
 ## Thanks
 
-The API details come from these open-source projects: [F1AppleTV](https://github.com/NoahFetz/F1AppleTV), [RaceControl](https://github.com/robvdpol/RaceControl) and [F1-Web-Viewer](https://github.com/Tr4il/F1-Web-Viewer). QR codes by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT). Built with Claude.
+This fork is based on [Davy Schroëder's f1tv-webos](https://github.com/davyschroeder/f1tv-webos) (MIT). The API details come from these open-source projects: [F1AppleTV](https://github.com/NoahFetz/F1AppleTV), [RaceControl](https://github.com/robvdpol/RaceControl) and [F1-Web-Viewer](https://github.com/Tr4il/F1-Web-Viewer). QR codes by [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT). Shaka Player (Apache-2.0) and mux.js (Apache-2.0) are bundled in `src/lib/`. The original app was built with Claude; this fork continues that work.
 
 ## Licence
 

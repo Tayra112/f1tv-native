@@ -1,5 +1,9 @@
-# Builds the .ipk and publishes it as a GitHub release whenever a version tag (v0.2.3, v1.0.0, …) is pushed.
+# Builds the .ipk and publishes it as a GitHub release whenever a version tag (v0.3.0, v1.0.0, …) is pushed.
 # The release notes come from CHANGELOG.md: the section for that version.
+# Also publishes repo.json + a webOSbrew manifest so this repo can be added to
+# Homebrew Channel as a custom source: paste
+#   https://github.com/<owner>/<repo>/releases/latest/download/repo.json
+# into Homebrew Channel's repository settings.
 name: Release
 
 on:
@@ -33,10 +37,52 @@ jobs:
           m = re.search(r'^## ' + re.escape(tag) + r'\b[^\n]*\n(.*?)(?=^## |\Z)', text, re.S | re.M)
           body = m.group(1).strip() if m else 'See the commit history for this version.'
           print(body)
-          print('\nInstall: download the `.ipk` below and follow the README. You need your own F1 TV subscription; this app is not affiliated with Formula 1.')
+          print('\nInstall: download the `.ipk` below, add this repo to webOS Homebrew Channel with the `repo.json` link from the README, or follow the README. You need your own F1 TV subscription; this app is not affiliated with Formula 1.')
+          EOF
+
+      - name: Build Homebrew Channel repo.json and manifest
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          python3 - "$TAG" "$REPO_URL" <<'EOF'
+          import hashlib, json, glob, os, sys
+          tag, repo = sys.argv[1], sys.argv[2]
+          ipk = glob.glob('out/*.ipk')[0]
+          name = os.path.basename(ipk)
+          app = json.load(open('src/appinfo.json', encoding='utf-8'))
+          aid, ver, title = app['id'], app['version'], app['title']
+          base = repo + '/releases/download/' + tag
+          digest = hashlib.sha256(open(ipk, 'rb').read()).hexdigest()
+          size = os.path.getsize(ipk)
+          icon = base + '/icon.png'
+          desc = 'Unofficial F1 TV client for LG webOS: sign in with a code, browse the catalogue and watch with Widevine DRM. Requires your own F1 TV subscription.'
+          manifest = {
+            'id': aid, 'version': ver, 'type': 'web', 'title': title,
+            'appDescription': desc, 'iconUri': icon,
+            'sourceUrl': repo, 'rootRequired': False,
+            'ipkUrl': base + '/' + name,
+            'ipkHash': {'sha256': digest}, 'ipkSize': size,
+          }
+          with open('out/webosbrew.manifest.json', 'w', encoding='utf-8') as f:
+              json.dump(manifest, f, indent=2); f.write('\n')
+          repo_json = {
+            'paging': {'page': 1, 'count': 1, 'maxPage': 1, 'itemsTotal': 1, 'prevUrl': None, 'nextUrl': None},
+            'packages': [{
+              'id': aid, 'title': title, 'iconUri': icon,
+              'manifestUrl': base + '/webosbrew.manifest.json',
+              'manifest': manifest, 'pool': 'main', 'shortDescription': desc,
+            }],
+          }
+          with open('out/repo.json', 'w', encoding='utf-8') as f:
+              json.dump(repo_json, f, indent=2); f.write('\n')
+          print('repo.json and manifest written for', aid, ver)
           EOF
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" out/*.ipk --title "F1 TV for LG webOS ${GITHUB_REF_NAME#v}" --notes-file notes.md
+        run: |
+          cp src/homebrew-icon.png out/icon.png
+          gh release create "$GITHUB_REF_NAME" out/*.ipk out/icon.png out/repo.json out/webosbrew.manifest.json \
+            --title "F1 TV for LG webOS ${GITHUB_REF_NAME#v}" --notes-file notes.md

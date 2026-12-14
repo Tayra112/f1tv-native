@@ -2,6 +2,16 @@
 
 Each `## <version>` section becomes the release notes of the GitHub release for that version tag.
 
+## 0.3.0 — 2026-12-14
+
+- Bundle Shaka Player 4.3.6 and mux.js 6.3.0 in the app: playback no longer depends on cdnjs/jsDelivr being reachable from the TV
+- Replays resume where you stopped; live streams still start at the live edge
+- Publish `repo.json`, a webOSbrew manifest and the icon with every release, so the app can be added to Homebrew Channel as a custom repo
+- App id changed to `io.github.tayra112.f1tv` (a new package id; the old one stays installed if you had it)
+- README: current install commands, Homebrew Channel instructions, and corrected feature notes
+- Replaced the placeholder icon with an original generated badge; releases attach a 512×512 version for Homebrew Channel
+- Smoke test runs on Windows too (`F1TV_CHROME`) and verifies the library fallback path
+
 ## 0.2.10 — 2026-11-08
 
 - Fewer re-pairings: a network error while refreshing (e.g. the TV just woke up and Wi-Fi isn't ready) no longer throws the session away; the app waits for the network and carries on
