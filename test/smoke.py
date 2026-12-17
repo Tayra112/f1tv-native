@@ -202,6 +202,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     check(not page.is_visible("#audio-menu") and page.evaluate("window.__stubAudio.lang") == "nl", "down + OK selects Nederlands and closes the menu")
     check("Nederlands" in page.inner_text("#player-sub"), "player subtitle shows the chosen audio")
+    check(page.evaluate("JSON.parse(localStorage.getItem('f1tv.audioDefault') || 'null').lang") == "nl", "audio choice saved as the default")
 
     def last_play():
         return [l for l in log if "CONTENT/PLAY" in l][-1]
@@ -213,6 +214,7 @@ with sync_playwright() as p:
     pos = page.evaluate("document.getElementById('video').currentTime")
     page.click("#audio-list .am-row:has-text('Lewis')"); page.wait_for_timeout(900)
     check("channelId=1031" in last_play() and "Lewis Hamilton" in page.inner_text("#player-title"), "choosing Lewis switches to his onboard")
+    check(page.evaluate("window.__stubAudio.lang") == "nl", "saved default language applied when a new stream loads")
     check(abs((page.evaluate("window.__stubLoaded.start") or 0) - pos) < 1, "replay continues at the same moment after switching (%s)" % page.evaluate("window.__stubLoaded.start"))
     page.mouse.move(1919, 5)
     key(page, 49); page.wait_for_timeout(1300)
@@ -256,6 +258,16 @@ with sync_playwright() as p:
     page.screenshot(path=os.path.join(OUT, "5-home-again.png"))
     page.reload(); page.wait_for_timeout(900)
     check(page.is_visible("#scr-browse"), "session persisted across restart")
+    check(page.evaluate("JSON.parse(localStorage.getItem('f1tv.audioDefault') || 'null').lang") == "nl", "default language persisted across restart")
+    key(page, 404); page.wait_for_timeout(200)
+    check(page.is_visible("#scr-settings"), "green opens Settings from browse")
+    check("Nederlands" in page.inner_text("#settings-list .lrow.focus"), "saved language is the focused setting")
+    page.click("#settings-list .lrow[data-i='0']"); page.wait_for_timeout(200)
+    check(page.evaluate("localStorage.getItem('f1tv.audioDefault')") is None, "Auto clears the saved default")
+    page.click("#settings-list .lrow:has-text('Nederlands')"); page.wait_for_timeout(200)
+    check(page.evaluate("JSON.parse(localStorage.getItem('f1tv.audioDefault') || 'null').lang") == "nl", "Settings saves a default language")
+    key(page, 461); page.wait_for_timeout(200)
+    check(page.is_visible("#scr-browse"), "BACK from Settings returns to browse")
     # TV just woke up: tokens need refreshing but the network isn't there yet -> keep the session, wait, don't ask to pair again
     page.route("**/id.formula1.com/**", lambda r, q: r.abort())
     page.route("**/api.formula1.com/**", lambda r, q: r.abort())

@@ -43,7 +43,7 @@
   <div class="topbar">
     <div class="logo small"><span>F1</span> TV</div>
     <div id="tabs" class="tabs"></div>
-    <div id="browse-user" class="muted small"></div>
+    <div class="top-tools"><div id="browse-user" class="muted small"></div><div id="browse-settings" class="top-gear" title="Settings">⚙</div></div>
   </div>
   <div id="page-status" class="page-status hidden"></div>
   <div id="page-viewport" class="page-viewport"><div id="page" class="page"></div></div>
@@ -58,6 +58,16 @@
   <div id="feeds-list" class="list two-col"></div>
 </div>
 
+<!-- Settings: default commentary language -->
+<div id="scr-settings" class="screen hidden">
+  <div class="topbar">
+    <div class="title">Settings</div>
+    <div class="muted small">OK = save · BACK = return</div>
+  </div>
+  <div id="settings-status" class="status">Default commentary language for every stream.</div>
+  <div id="settings-list" class="list two-col"></div>
+</div>
+
 <!-- Player -->
 <div id="scr-player" class="screen hidden">
   <video id="video" autoplay></video>
@@ -68,7 +78,7 @@
     <div class="player-help">OK = pause/play · ◀ ▶ = 15 s · ▲ = buttons · <span id="pctl-help"><span class="key blue"></span> onboards · car number = jump to driver · </span><span class="key green"></span> language · <span class="key red"></span> live · BACK = stop</div>
   </div>
   <div id="player-msg" class="player-msg hidden"></div>
-  <div id="audio-menu" class="audio-menu hidden"><div id="am-title" class="am-title">Commentary language</div><div id="audio-list"></div><div class="am-help">OK = choose · BACK = close · or point and click</div></div>
+  <div id="audio-menu" class="audio-menu hidden"><div id="am-title" class="am-title">Commentary language</div><div id="audio-list"></div><div class="am-help">OK = save as default · BACK = close · or point and click</div></div>
 </div>
 
 <!-- Debug log (yellow button) -->

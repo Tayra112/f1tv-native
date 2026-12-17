@@ -19,7 +19,7 @@
     catalogProvider: 'WEB_HLS',                                 // voor menu/pagina's/lijsten (volledige catalogus)
     playProviders: ['BIG_SCREEN_DASH', 'WEB_DASH', 'BIG_SCREEN_HLS', 'WEB_HLS'], // voor afspelen: eerste bruikbare wint
     entitlement: 'F1_TV_Pro_Annual/14',
-    deviceInfo: 'device=web;screen=bigscreen;os=webos;model=lgtv;osVersion=4.5;appVersion=0.3.0;playerVersion=4.3.6',
+    deviceInfo: 'device=web;screen=bigscreen;os=webos;model=lgtv;osVersion=4.5;appVersion=0.3.2;playerVersion=4.3.6',
     deviceInfoTv: 'device=tvos;screen=bigscreen;os=tvos;model=appletv14.1;osVersion=16.4;appVersion=2.11.0;playerVersion=3.16.0', // what the tv client id normally sends
     // Bundled in lib/ so playback works without internet; the CDNs are only a fallback
     // for the unlikely case a packaged library is missing or corrupt.
@@ -82,6 +82,33 @@
   };
 
   /* Resume: remember the position of each replay (by content id), never of live streams. */
+  /* Default commentary language. null means "Auto": pick English if available. */
+  var AudioPref = {
+    get: function () { return Store.get('audioDefault', null); },
+    set: function (p) { if (p) Store.set('audioDefault', p); else Store.del('audioDefault'); },
+    canonical: function (lang) {
+      var l = String(lang || '').toLowerCase();
+      if (l === 'eng' || l.slice(0, 2) === 'en') return 'en';
+      if (l === 'deu' || l === 'ger' || l.slice(0, 2) === 'de') return 'de';
+      if (l === 'fra' || l === 'fre' || l.slice(0, 2) === 'fr') return 'fr';
+      if (l === 'spa' || l.slice(0, 2) === 'es') return 'es';
+      if (l === 'por' || l.slice(0, 2) === 'pt') return 'pt';
+      if (l === 'nld' || l === 'dut' || l.slice(0, 2) === 'nl') return 'nl';
+      if (l === 'ita' || l.slice(0, 2) === 'it') return 'it';
+      if (l === 'jpn' || l.slice(0, 2) === 'ja') return 'ja';
+      if (l === 'und' || l === 'mul' || l === 'fx') return 'fx';
+      return l.slice(0, 2);
+    },
+    same: function (a, b) {
+      if (!a || !b) return false;
+      if (this.canonical(a.lang) !== this.canonical(b.lang)) return false;
+      if (a.role && b.role && a.role !== b.role) return false;
+      if (a.label && b.label && a.label !== b.label) return false;
+      return true;
+    },
+    fromTrack: function (t) { return { lang: t.lang, role: t.role || '', label: t.label || '' }; }
+  };
+
   var Resume = {
     key: function (playbackUrl) {
       var m = String(playbackUrl || '').match(/contentId=([^&]+)/i);
@@ -90,7 +117,8 @@
     get: function (playbackUrl) {
       var v = Store.get('resume', null), k = this.key(playbackUrl);
       if (!v || !v[k]) return null;
-      return v[k];
+      var at = v[k].at !== undefined ? v[k].at : v[k];
+      return isFinite(at) && at > 0 ? Number(at) : null;
     },
     save: function (playbackUrl, at) {
       if (!playbackUrl || !isFinite(at) || at < 15) return;
@@ -646,6 +674,7 @@
       this.currentUrl = info.playbackUrl;
       this.live = !!info.isLive;
       this.btnFocus = -1;
+      this.suspended = false;
       this.updateButtons(); this.paintBtns();
       UI.show('player');
       $('player-title').textContent = info.title;
@@ -668,11 +697,28 @@
             var mime = ent.isDash ? 'application/dash+xml' : (ent.isHls ? 'application/x-mpegURL' : undefined);
             Debug.log('load', mime, ent.laURL ? 'drm ' + (ent.drmType || 'widevine?') : 'no drm', 'muxjs', !!window.muxjs);
             if (!window.muxjs) Debug.log('WARNING: mux.js missing, MPEG-TS videos will fail');
-            var resume = Resume.get(info.playbackUrl);
-            var startAt = info.startAt || (!info.isLive ? resume : null);
-            self.player.load(ent.url, startAt, mime).then(function () {
+            // Explicit startAt (feed switch / resume after suspend) is passed to Shaka.
+            // Stored replay resume is applied only after playback starts; seeking during the
+            // initial load/buffering pipeline can stall on webOS 4.5 (Chromium 53).
+            var storedResume = (!info.isLive && !info.startAt) ? Resume.get(info.playbackUrl) : null;
+            var startSeconds = (isFinite(info.startAt) && info.startAt > 5) ? Number(info.startAt) : null;
+            self.player.load(ent.url, startSeconds, mime).then(function () {
               self.live = self.player.isLive();
-              Debug.log('loaded; live', self.live, 'resume', startAt, 'audio', JSON.stringify(self.player.getAudioLanguages()));
+              Debug.log('loaded; live', self.live, 'startAt', startSeconds, 'storedResume', storedResume, 'audio', JSON.stringify(self.player.getAudioLanguages()));
+              if (storedResume && !self.live && isFinite(storedResume) && storedResume > 15) {
+                var resumeOnce = function () {
+                  try { self.video.removeEventListener('playing', resumeOnce); } catch (e3) {}
+                  try {
+                    var r = self.player.seekRange();
+                    var safe = Math.min(Number(storedResume), r.end - 20);
+                    if (isFinite(safe) && safe > r.start + 5 && Math.abs(self.video.currentTime - safe) > 3) {
+                      Debug.log('resume seek ->', safe);
+                      self.video.currentTime = safe;
+                    }
+                  } catch (e2) { Debug.log('resume seek failed', String(e2)); }
+                };
+                try { self.video.addEventListener('playing', resumeOnce); } catch (e4) { Debug.log('resume listener failed', String(e4)); }
+              }
               self.applyPreferredAudio();
               self.updateSub();
               self.msg(null);
@@ -696,7 +742,36 @@
       if (this.menuOpen) this.closeAudioMenu();
       if (this.player) { try { this.player.unload(); } catch (e) {} }
       try { this.video.pause(); } catch (e) {}
+      try { this.video.removeAttribute('src'); this.video.load(); } catch (e) {}
       this.ent = null;
+      this.suspended = false;
+    },
+
+    /* Release the decoder/DRM when the app goes to background so other apps (Prime Video, etc.) can use it. */
+    suspend: function () {
+      if (!this.video || this.suspended) return;
+      this.savePosition();
+      this.suspended = { info: this.lastInfo, at: this.video.currentTime, wasPaused: this.video.paused, live: this.live };
+      Debug.log('suspend player at', this.suspended.at);
+      if (this.menuOpen) this.closeAudioMenu();
+      if (this.player) { try { this.player.unload(); } catch (e2) {} }
+      try { this.video.pause(); } catch (e3) {}
+      try { this.video.removeAttribute('src'); this.video.load(); } catch (e4) {}
+      this.ent = null;
+      this.msg(null);
+    },
+
+    resumeFromSuspend: function () {
+      var s = this.suspended;
+      this.suspended = false;
+      if (!s || !s.info) return;
+      Debug.log('resume after suspend at', s.at);
+      var info = {};
+      for (var k in s.info) if (s.info.hasOwnProperty(k)) info[k] = s.info[k];
+      // Only seek back for replays; live streams should re-start at live edge.
+      if (!s.live && isFinite(s.at) && s.at > 5) info.startAt = s.at;
+      info.retried = true; // keep restrictions already chosen by this session
+      this.play(info);
     },
 
     /* ---------- audio tracks ---------- */
@@ -729,24 +804,83 @@
       $('player-sub').textContent = (this.lastInfo && this.lastInfo.sub || '') + (this.live ? ' · LIVE' : '') + this.audioLabel();
     },
 
-    /* Always start on English (International) commentary; the green-button menu changes it for this video only. */
-    applyPreferredAudio: function () {
-      var t = this.audioTracks(), i, best = null;
-      Debug.log('audio tracks', JSON.stringify(t.map(function (x) { return x.lang + (x.role ? '/' + x.role : '') + (x.label ? ' ' + x.label : ''); })));
-      for (i = 0; i < t.length; i++) {
-        var l = t[i].lang;
-        if ((l === 'en' || l === 'eng' || /^en-/.test(l)) && !/fx|natural|ambient/i.test(t[i].label || '')) { if (!best || t[i].role === 'main') best = t[i]; }
+    /* Default language is stored; Auto means the old behaviour (English when available). */
+    defaultAudio: function () { return AudioPref.get(); },
+    setDefaultAudio: function (p) { AudioPref.set(p); },
+
+    findAudio: function (tracks, pref) {
+      if (!pref) return null;
+      var i, t, lang = AudioPref.canonical(pref.lang), best = null;
+      for (i = 0; i < tracks.length; i++) {
+        t = tracks[i];
+        if (AudioPref.canonical(t.lang) === lang && (!pref.label || t.label === pref.label) && (!pref.role || t.role === pref.role)) return t;
       }
-      if (!best) for (i = 0; i < t.length; i++) if (/international|english/i.test(t[i].label || '')) { best = t[i]; break; }
-      if (best && !best.active) { this.player.selectAudioLanguage(best.lang, best.role || undefined); Debug.log('audio -> English', best.lang, best.role); }
-      else if (!best) Debug.log('no English audio track found');
+      for (i = 0; i < tracks.length; i++) {
+        t = tracks[i];
+        if (AudioPref.canonical(t.lang) === lang && (!pref.label || t.label === pref.label)) { if (!best || t.role === 'main') best = t; }
+      }
+      for (i = 0; i < tracks.length; i++) {
+        t = tracks[i];
+        if (AudioPref.canonical(t.lang) === lang) { if (!best || t.role === 'main') best = t; }
+      }
+      return best;
     },
 
-    selectAudio: function (track) {
-      this.player.selectAudioLanguage(track.lang, track.role || undefined);
+    englishAudio: function (tracks) {
+      var i, best = null;
+      for (i = 0; i < tracks.length; i++) {
+        var t = tracks[i], l = t.lang;
+        if ((l === 'en' || l === 'eng' || /^en-/.test(l)) && !/fx|natural|ambient/i.test(t.label || '')) { if (!best || t.role === 'main') best = t; }
+      }
+      if (!best) for (i = 0; i < tracks.length; i++) if (/international|english/i.test(tracks[i].label || '')) { best = tracks[i]; break; }
+      return best;
+    },
+
+    applyPreferredAudio: function () {
+      try {
+        var t = this.audioTracks(), pref = AudioPref.get();
+        var best = this.findAudio(t, pref);
+        if (!best) best = this.englishAudio(t);
+        Debug.log('audio tracks', JSON.stringify(t.map(function (x) { return x.lang + (x.role ? '/' + x.role : '') + (x.label ? ' ' + x.label : ''); })));
+        if (best && !best.active) {
+          this.player.selectAudioLanguage(best.lang, best.role || undefined);
+          Debug.log('audio ->', best.label || best.lang, pref ? 'saved default' : 'Auto');
+        } else if (!best) {
+          Debug.log('no preferred audio track found');
+        }
+      } catch (e) { Debug.log('audio select error', String(e)); }
+    },
+
+    selectAudio: function (track, remember) {
+      try {
+        this.player.selectAudioLanguage(track.lang, track.role || undefined);
+      } catch (e) { Debug.log('audio select error', String(e)); }
+      if (remember !== false) {
+        AudioPref.set(AudioPref.fromTrack(track));
+        this.msg('Default commentary: ' + track.label);
+        var self = this; setTimeout(function () { if (UI.current === 'player') self.msg(null); }, 1500);
+      }
       Debug.log('audio ->', track.label);
-      var self = this; setTimeout(function () { self.updateSub(); }, 300);
+      var self1 = this; setTimeout(function () { self1.updateSub(); }, 300);
       this.updateSub();
+    },
+
+    audioOptions: function () {
+      var opts = [{ label: 'Auto (International / English)', sub: 'Use English when available', pref: null }];
+      var presets = [
+        { lang: 'en', label: 'International (English)' }, { lang: 'nl', label: 'Nederlands' },
+        { lang: 'de', label: 'Deutsch' }, { lang: 'fr', label: 'Français' },
+        { lang: 'es', label: 'Español' }, { lang: 'pt', label: 'Português' },
+        { lang: 'it', label: 'Italiano' }, { lang: 'ja', label: '日本語' },
+        { lang: 'fx', label: 'Natural sound (no commentary)' }
+      ];
+      for (var i = 0; i < presets.length; i++) opts.push({ label: presets[i].label, sub: 'Default for every stream', pref: { lang: presets[i].lang, role: '', label: presets[i].label } });
+      var saved = AudioPref.get(), found = false;
+      if (saved) {
+        for (i = 0; i < opts.length; i++) if (AudioPref.same(opts[i].pref, saved)) found = true;
+        if (!found) opts.splice(1, 0, { label: saved.label || saved.lang, sub: 'Saved from a stream', pref: saved });
+      }
+      return opts;
     },
 
     /* ---------- player menus: ⚙ commentary language, helmet = onboards, chart = tracker & data ----------
@@ -941,6 +1075,7 @@
     enter: function () {
       var p = Auth.session && Auth.session.profile;
       $('browse-user').textContent = p ? (p.firstName + ' ' + p.lastName) : '';
+      $('browse-settings').onclick = function () { UI.show('settings'); };
       if (!this.tabs.length) this.loadMenu();
       else if (!this.stack.length) this.openTab(0);
       else { var top = this.stack[this.stack.length - 1]; if (top.page) this.render(top.nav); else this.push(top.uri, top.title, top.root); }
@@ -1230,6 +1365,7 @@
         case KEY.DOWN: this.move(0, 1); return true;
         case KEY.OK: if (!this.tabs.length) { this.loadMenu(); return true; } this.activate(); return true;
         case KEY.RED: if (this.live.length) this.openLive(); return true;
+        case KEY.GREEN: UI.show('settings'); return true;
         case KEY.BACK:
           if (this.pop()) return true;
           if (this.tabIndex !== 0 && this.tabs.length) { this.openTab(0); return true; }
@@ -1276,6 +1412,58 @@
     },
 
     browse: { enter: function () { Browse.enter(); }, key: function (k) { return Browse.key(k); } },
+
+    settings: {
+      els: [], idx: 0, opts: [],
+      enter: function () {
+        var self = this, saved = Player.defaultAudio(), html = '';
+        this.opts = Player.audioOptions(); this.idx = 0;
+        for (var i = 0; i < this.opts.length; i++) if (saved ? AudioPref.same(this.opts[i].pref, saved) : i === 0) this.idx = i;
+        for (i = 0; i < this.opts.length; i++) {
+          var o = this.opts[i], active = i === this.idx;
+          html += '<div class="lrow' + (active ? ' focus' : '') + '" data-i="' + i + '">' +
+                  '<span class="am-dot">' + (active ? '●' : '') + '</span>' +
+                  '<div class="main">' + esc(o.label) + '</div><div class="sub">' + esc(o.sub) + '</div></div>';
+        }
+        $('settings-list').innerHTML = html;
+        this.els = Array.prototype.slice.call($('settings-list').querySelectorAll('.lrow'));
+        for (i = 0; i < this.els.length; i++) (function (i) {
+          self.els[i].onmouseover = function () { self.focus(i, true); };
+          self.els[i].onclick = function () { self.focus(i); self.choose(); };
+        })(i);
+        this.focus(this.idx, true);
+        $('settings-status').textContent = saved ? 'Current default: ' + this.opts[this.idx].label + '.' : 'Default: Auto (International / English).';
+      },
+      focus: function (i, quiet) {
+        if (!this.els.length) return;
+        UI.setFocus(this.els[this.idx], false);
+        this.idx = Math.max(0, Math.min(i, this.els.length - 1));
+        UI.setFocus(this.els[this.idx], true);
+        if (quiet) return;
+        var el = this.els[this.idx], list = $('settings-list');
+        var top = el.offsetTop - list.offsetTop, bottom = top + el.offsetHeight;
+        if (top < list.scrollTop + 10) list.scrollTop = Math.max(0, top - 10);
+        else if (bottom > list.scrollTop + list.clientHeight - 10) list.scrollTop = bottom - list.clientHeight + 10;
+      },
+      choose: function () {
+        var o = this.opts[this.idx]; if (!o) return;
+        Player.setDefaultAudio(o.pref);
+        var label = o.label;
+        this.enter();
+        $('settings-status').textContent = 'Saved: ' + label + '. It will be used on the next stream.';
+      },
+      key: function (k) {
+        switch (k) {
+          case KEY.BACK: UI.show('browse'); return true;
+          case KEY.OK: this.choose(); return true;
+          case KEY.UP: this.focus(this.idx - 2); return true;
+          case KEY.DOWN: this.focus(this.idx + 2); return true;
+          case KEY.LEFT: this.focus(this.idx - 1); return true;
+          case KEY.RIGHT: this.focus(this.idx + 1); return true;
+        }
+        return false;
+      }
+    },
 
     feeds: {
       els: [], idx: 0,
@@ -1382,8 +1570,11 @@
   document.addEventListener('mousewheel', onWheel);
 
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden && Player.video && !Player.video.paused) Player.video.pause();
-    else if (document.hidden && UI.current === 'player') Player.savePosition();
+    if (document.hidden) {
+      if (UI.current === 'player') Player.suspend();
+    } else {
+      if (UI.current === 'player' && Player.suspended) Player.resumeFromSuspend();
+    }
   });
 
   /* ======================================================================

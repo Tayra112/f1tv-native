@@ -1,6 +1,6 @@
 {
   "id": "io.github.tayra112.f1tv",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "vendor": "Tayra112 (based on Davy Schroëder's f1tv-webos)",
   "type": "web",
   "main": "index.html",

@@ -2,6 +2,20 @@
 
 Each `## <version>` section becomes the release notes of the GitHub release for that version tag.
 
+## 0.3.2 — 2026-12-17
+
+- Added Settings (green button or ⚙ in the top bar): choose a default commentary language once instead of changing it on every stream
+- Choosing a language during playback now saves it as the default; "Auto" clears it and restores International English
+- Falls back to English when a stream does not offer the saved language
+- Fixed the 0.3.1 test-build playback regression: stored replay resume is now applied after playback starts, so streams no longer freeze while buffering on webOS 4.5
+- Media/decoder/DRM resources are released when the app is backgrounded, so switching to apps such as Prime Video no longer leaves them starved or crashing
+- 0.3.1 was an unpublished test build and is skipped; use 0.3.2
+
+## 0.3.1 — 2026-12-15 (not released)
+
+- Withdrawn internal build for default commentary language; superseded by 0.3.2
+- It could freeze a stream while buffering and kept media resources reserved after switching to another app
+
 ## 0.3.0 — 2026-12-14
 
 - Bundle Shaka Player 4.3.6 and mux.js 6.3.0 in the app: playback no longer depends on cdnjs/jsDelivr being reachable from the TV

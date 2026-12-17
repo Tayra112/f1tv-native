@@ -42,6 +42,9 @@ html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hid
 .tab.live { color: #fff; background: #e10600; }
 .tab.live.focus { background: #fff; color: #e10600; }
 .tab.live:before { content: "●"; margin-right: 10px; }
+.top-tools { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+.top-gear { margin-left: 24px; font-size: 34px; color: #c8c8d2; cursor: pointer; }
+.top-gear:hover { color: #fff; }
 
 .page-status { position: absolute; left: 70px; top: 140px; z-index: 4; color: #9a9aa6; font-size: 26px; }
 .page-viewport { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
