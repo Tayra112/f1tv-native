@@ -43,7 +43,7 @@ The easiest way is [Homebrew Channel](#homebrew-channel). The manual methods are
 npm install -g @webos-tools/cli
 ares-setup-device                   # add the TV: its IP, port 9922, user prisoner
 ares-novacom -d myTV --getkey       # enter the passphrase from the Developer Mode app
-ares-install -d myTV io.github.tayra112.f1tv_0.3.2_all.ipk
+ares-install -d myTV io.github.tayra112.f1tv_0.3.3_all.ipk
 ares-launch  -d myTV io.github.tayra112.f1tv
 ```
 
@@ -51,10 +51,10 @@ ares-launch  -d myTV io.github.tayra112.f1tv
 
 ```
 scp -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -i webos_rsa -P 9922 \
-    io.github.tayra112.f1tv_0.3.2_all.ipk prisoner@<tv-ip>:/media/developer/temp/
+    io.github.tayra112.f1tv_0.3.3_all.ipk prisoner@<tv-ip>:/media/developer/temp/
 ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa -i webos_rsa -p 9922 prisoner@<tv-ip> \
     "luna-send-pub -i -f 'luna://com.webos.appInstallService/dev/install' \
-     '{\"id\":\"io.github.tayra112.f1tv\",\"ipkUrl\":\"/media/developer/temp/io.github.tayra112.f1tv_0.3.2_all.ipk\",\"subscribe\":true}'"
+     '{\"id\":\"io.github.tayra112.f1tv\",\"ipkUrl\":\"/media/developer/temp/io.github.tayra112.f1tv_0.3.3_all.ipk\",\"subscribe\":true}'"
 ```
 
 The second command keeps printing status until it says `"state": "installed"`; press Ctrl-C after that. The app then appears in the TV's app list as **F1 TV**.
@@ -82,7 +82,7 @@ The session is stored on the TV and refreshed automatically. The playback token 
 
 ### Default language
 
-Press **green** on the home/browse screen (or click the ⚙ in the top-right) to open Settings. Pick the commentary language you want every stream to start with; **Auto** restores the original behaviour (International English when available). You can also just change the language during playback with the green button — that choice is saved as the default too. If a stream does not have your saved language, the app falls back to English.
+Press **green** on the home/browse screen (or click the gear icon in the top-right) to open Settings. Pick the commentary language you want every stream to start with; **Auto** restores the original behaviour (International English when available). You can also just change the language during playback with the green button — that choice is saved as the default too. If a stream does not have your saved language, the app falls back to English.
 
 ## Controls
 
@@ -92,17 +92,17 @@ Press **green** on the home/browse screen (or click the ⚙ in the top-right) to
 | sign-in    | OK              | new code |
 | browsing   | arrows          | move between rows and cards; ◀ ▶ on the hero banner switches slide; ▲ from the first row reaches the tabs (Home, Archive, Shows, …) |
 | browsing   | red             | jump to the live session (also the red LIVE tab) |
-| browsing   | green / ⚙       | settings: default commentary language |
+| browsing   | green / gear    | settings: default commentary language |
 | player     | OK / play/pause | pause / play |
 | player     | ◀ ▶             | 15 s back / forward |
-| player     | ▲ then ◀ ▶ + OK | buttons: helmet = onboard cameras, chart = tracker & data, ⚙ = commentary language |
+| player     | ▲ then ◀ ▶ + OK | buttons: helmet = onboard cameras, chart = tracker & data, gear = commentary language |
 | player     | blue            | onboard cameras |
 | player     | car number keys | jump to that driver's onboard (e.g. 1 then 6) |
 | player     | green           | audio menu: International (English), Nederlands, Deutsch, …, natural sound; the language you pick becomes the default for later streams |
 | player     | red             | go to live |
 | everywhere | BACK            | back; on the home screen it closes the app |
 
-The Magic Remote pointer works too (point = focus, click = OK). In the player, moving the pointer or scrolling shows the controls; click on the progress bar to jump, and use the ⚙ button for the commentary language.
+The Magic Remote pointer works too (point = focus, click = OK). In the player, moving the pointer or scrolling shows the controls; click on the progress bar to jump, and use the gear button for the commentary language.
 
 ## How it works
 
@@ -125,7 +125,7 @@ Replays remember where you stopped: open the same video again and it resumes. Li
 A version tag triggers the release workflow (`.github/workflows/release.yml`): it checks that the tag matches `src/appinfo.json`, builds the `.ipk` with `build_ipk.py`, takes the notes for that version from `CHANGELOG.md` and publishes a GitHub release with the package, `repo.json`, `webosbrew.manifest.json` and the icon attached.
 
 ```
-git tag v0.3.2 && git push origin v0.3.2
+git tag v0.3.3 && git push origin v0.3.3
 ```
 
 ## Development

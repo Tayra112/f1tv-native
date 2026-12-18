@@ -2,6 +2,11 @@
 
 Each `## <version>` section becomes the release notes of the GitHub release for that version tag.
 
+## 0.3.3 — 2026-12-17
+
+- Replaced the cogwheel text glyph with inline SVG icons in the top bar and player: webOS 4.5 rendered `⚙` as a white box
+- The top-right Settings icon now has a proper 56 px click target; the green button still opens the same screen
+
 ## 0.3.2 — 2026-12-17
 
 - Added Settings (green button or ⚙ in the top bar): choose a default commentary language once instead of changing it on every stream

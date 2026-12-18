@@ -268,6 +268,10 @@ with sync_playwright() as p:
     check(page.evaluate("JSON.parse(localStorage.getItem('f1tv.audioDefault') || 'null').lang") == "nl", "Settings saves a default language")
     key(page, 461); page.wait_for_timeout(200)
     check(page.is_visible("#scr-browse"), "BACK from Settings returns to browse")
+    check(page.locator("#browse-settings svg.gear-icon").count() == 1, "top-bar Settings uses an SVG gear, not a font glyph")
+    page.click("#browse-settings"); page.wait_for_timeout(200)
+    check(page.is_visible("#scr-settings"), "top-bar gear opens Settings")
+    key(page, 461); page.wait_for_timeout(200)
     # TV just woke up: tokens need refreshing but the network isn't there yet -> keep the session, wait, don't ask to pair again
     page.route("**/id.formula1.com/**", lambda r, q: r.abort())
     page.route("**/api.formula1.com/**", lambda r, q: r.abort())
